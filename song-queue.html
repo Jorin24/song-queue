@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>노래 대기열 플레이어</title>
+<meta name="claude:search" content="유튜브 링크를 붙여 넣으면 대기열에 쌓이고 순서대로 자동 재생되는 웹 플레이어입니다. 위에는 큰 영상, 아래에는 링크 입력칸과 가로로 늘어서는 대기열이 있고, 재생이 끝난 곡은 맨 왼쪽부터 사라집니다. 디스코드 음악봇이나 노래 신청 대기열과 비슷합니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef0f6;--surface:#fff;--ink:#15172b;--muted:#6b6f8a;--line:#d9dcea;--accent:#3a3aff;--accent-ink:#fff;--row:#f5f6fb;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e0f1e;--surface:#171932;--ink:#eceefa;--muted:#9296b8;--line:#2a2d4f;--accent:#8c8cff;--accent-ink:#0e0f1e;--row:#1d2040;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e0f1e;--surface:#171932;--ink:#eceefa;--muted:#9296b8;--line:#2a2d4f;--accent:#8c8cff;--accent-ink:#0e0f1e;--row:#1d2040;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;min-height:100vh}
+button,input{font:inherit;color:inherit}
+.app{padding:14px 16px 16px;display:flex;flex-direction:column;gap:14px;min-height:100vh}
+.screen{position:relative;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;width:min(100%,max(520px,calc((100vh - 235px)*16/9)));margin:0 auto}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.idle{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:#c9cce6;background:#10112a}
+.idle b{font-size:1.4rem;color:#fff}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn:disabled{opacity:.4;cursor:default}
+.dock{display:grid;grid-template-columns:340px minmax(0,1fr);gap:14px;align-items:stretch}
+.add{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:8px;align-content:start}
+.add input{width:100%;border:1px solid var(--line);background:var(--row);border-radius:10px;padding:10px 12px}
+.add .r{display:grid;grid-template-columns:1fr auto;gap:8px}
+.msg{font-size:.82rem;min-height:1.1em;color:var(--muted)}
+.msg.err{color:#d6336c}
+.queue{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px 12px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.qh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.qh h2{margin:0;font-size:.95rem}
+.qh span{color:var(--muted);font-weight:400;font-size:.85rem}
+.qbtns{display:flex;gap:6px}
+.linkbtn{background:none;border:0;color:var(--muted);cursor:pointer;font-size:.85rem;padding:4px 8px;border-radius:8px}
+.linkbtn:hover{color:var(--accent)}
+.linkbtn:disabled{opacity:.4;cursor:default}
+.strip{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;flex:1;align-items:stretch}
+.card{flex:0 0 210px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:12px;background:var(--row);border:1px solid var(--line);min-height:104px}
+.card.now{border-color:var(--accent);background:var(--surface);box-shadow:inset 0 3px 0 var(--accent)}
+.card .tag{font-size:.78rem;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+.card.now .tag{color:var(--accent);font-weight:700}
+.card .t{font-size:.9rem;font-weight:500;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card .w{font-size:.78rem;color:var(--muted)}
+.x{background:none;border:0;cursor:pointer;color:var(--muted);font-size:1rem;padding:2px 6px;border-radius:8px}
+.x:hover{color:#d6336c}
+.empty{margin:auto;color:var(--muted);font-size:.92rem;padding:16px}
+@media (max-width:860px){.dock{grid-template-columns:1fr}.screen{width:100%}}
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="screen" id="screen"><div class="idle" id="idle"></div></div>
+
+  <div class="dock">
+    <div class="add">
+      <input id="link" placeholder="유튜브 링크를 붙여 넣고 Enter" autocomplete="off">
+      <div class="r">
+        <input id="name" placeholder="신청한 사람 (선택)" autocomplete="off" maxlength="20">
+        <button class="btn primary" id="addBtn">추가</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="queue">
+      <div class="qh">
+        <h2>대기열 <span id="count"></span></h2>
+        <div class="qbtns">
+          <button class="linkbtn" id="next">다음 곡으로</button>
+          <button class="linkbtn" id="clear">모두 지우기</button>
+        </div>
+      </div>
+      <div class="strip" id="strip"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var KEY="songQueue.v2";
+  var queue=[], playing=false, listening=null, gotMsg=false, advanced=false, frame=null;
+  var $=function(id){return document.getElementById(id)};
+  var screen=$("screen"), idleEl=$("idle");
+
+  try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s&&Array.isArray(s.queue))queue=s.queue}catch(e){}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({queue:queue}))}catch(e){}}
+  function say(t,err){var m=$("msg");m.textContent=t||"";m.className="msg"+(err?" err":"")}
+  function ok(id){return /^[\w-]{11}$/.test(id||"")?id:null}
+
+  function parseId(u){
+    u=(u||"").trim(); if(!u) return null;
+    if(/^[\w-]{11}$/.test(u)) return u;
+    try{
+      if(!/^https?:\/\//i.test(u)) u="https://"+u;
+      var x=new URL(u), h=x.hostname.replace(/^www\.|^m\.|^music\./,"");
+      if(h==="youtu.be") return ok(x.pathname.slice(1).split("/")[0]);
+      if(h==="youtube.com"||h==="youtube-nocookie.com"){
+        if(x.searchParams.get("v")) return ok(x.searchParams.get("v"));
+        var m=x.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]{11})/);
+        if(m) return m[2];
+      }
+    }catch(e){}
+    return null;
+  }
+
+  function showIdle(){
+    if(frame){frame.remove();frame=null}
+    clearInterval(listening);
+    idleEl.innerHTML="";
+    var b=document.createElement("b"),sp=document.createElement("span");
+    if(queue.length){
+      b.textContent="이전 대기열이 남아 있어요";
+      sp.textContent=queue.length+"곡이 저장되어 있습니다.";
+      var rb=document.createElement("button");rb.className="btn primary";rb.textContent="이어서 재생";
+      rb.onclick=function(){play()};
+      idleEl.append(b,sp,rb);
+    }else{
+      b.textContent="대기열이 비어 있어요";
+      sp.textContent="아래에 유튜브 링크를 붙여 넣으면 바로 재생됩니다.";
+      idleEl.append(b,sp);
+    }
+    idleEl.style.display="flex";
+  }
+
+  function play(){
+    if(!queue.length){playing=false;showIdle();render();return}
+    playing=true; advanced=false; gotMsg=false;
+    idleEl.style.display="none";
+    if(frame) frame.remove();
+    frame=document.createElement("iframe");
+    frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen=true;
+    frame.title="YouTube player";
+    frame.referrerPolicy="strict-origin-when-cross-origin";
+    var o=/^https?:\/\//.test(location.origin)?"&origin="+encodeURIComponent(location.origin):"";
+    frame.src="https://www.youtube-nocookie.com/embed/"+queue[0].id+"?enablejsapi=1&autoplay=1&rel=0&playsinline=1"+o;
+    frame.addEventListener("load",startListening);
+    screen.appendChild(frame);
+    render();
+  }
+
+  function startListening(){
+    clearInterval(listening);
+    var tries=0,f=frame;
+    listening=setInterval(function(){
+      if(gotMsg||f!==frame){clearInterval(listening);return}
+      if(tries++>25){clearInterval(listening);say("플레이어가 응답하지 않아요. 다음 곡 버튼으로 넘길 수 있어요.",true);return}
+      try{f.contentWindow.postMessage(JSON.stringify({event:"listening",id:1,channel:"widget"}),"*")}catch(e){}
+    },400);
+  }
+
+  // 재생이 끝난 곡은 맨 왼쪽(첫 번째)에서 지우고, 나머지는 왼쪽으로 당겨진다
+  function advance(){
+    if(advanced) return; advanced=true;
+    queue.shift(); save();
+    if(queue.length) play(); else {playing=false; showIdle(); render()}
+  }
+
+  window.addEventListener("message",function(e){
+    if(!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)||!frame||e.source!==frame.contentWindow) return;
+    var d=e.data; if(typeof d==="string"){try{d=JSON.parse(d)}catch(x){return}}
+    if(!d) return; gotMsg=true;
+    if(d.event==="onStateChange"&&d.info===0) advance();
+    if(d.event==="onError"){say("재생할 수 없는 영상이라 건너뛰었어요.",true);advance()}
+    if(d.event==="infoDelivery"&&d.info){
+      if(d.info.playerState===0) advance();
+      var vd=d.info.videoData;
+      if(vd&&vd.title&&queue[0]&&vd.video_id===queue[0].id&&queue[0].title!==vd.title){
+        queue[0].title=vd.title;save();render();
+      }
+    }
+  });
+
+  function render(){
+    var st=$("strip"); st.innerHTML="";
+    $("count").textContent=queue.length?"("+queue.length+"곡)":"";
+    $("next").disabled=!playing; $("clear").disabled=!queue.length;
+    if(!queue.length){
+      var d=document.createElement("div");d.className="empty";
+      d.textContent="아직 신청곡이 없어요. 링크를 넣으면 왼쪽부터 차례로 쌓입니다.";
+      st.appendChild(d);
+    }
+    queue.forEach(function(q,i){
+      var c=document.createElement("div");
+      var isNow=(i===0&&playing);
+      c.className="card"+(isNow?" now":"");
+      var tag=document.createElement("div");tag.className="tag";
+      var lab=document.createElement("span");lab.textContent=isNow?"▶ 재생 중":(i===0?"첫 곡":i+"번째 뒤");
+      var x=document.createElement("button");x.className="x";x.textContent="✕";x.title="삭제";x.setAttribute("aria-label","삭제");
+      x.onclick=function(){removeAt(i)};
+      tag.append(lab,x);
+      var t=document.createElement("div");t.className="t";t.textContent=q.title||("YouTube 영상 ("+q.id+")");
+      c.append(tag,t);
+      if(q.who){var w=document.createElement("div");w.className="w";w.textContent=q.who+" 님의 신청곡";c.appendChild(w)}
+      st.appendChild(c);
+    });
+    document.title=(playing&&queue[0])?queue[0].title+" · 노래 대기열":"노래 대기열 플레이어";
+  }
+
+  function removeAt(i){
+    if(i===0&&playing){advanced=false;advance();return}
+    queue.splice(i,1);save();
+    if(!queue.length&&!playing) showIdle();
+    render();
+  }
+
+  function onAdd(){
+    var lines=$("link").value.split(/\s+/).filter(Boolean), who=$("name").value.trim(), n=0, bad=0;
+    if(!lines.length){say("링크를 먼저 붙여 넣어 주세요.",true);return}
+    lines.forEach(function(l){
+      var id=parseId(l);
+      if(!id){bad++;return}
+      queue.push({id:id,title:"YouTube 영상 ("+id+")",who:who});n++;
+    });
+    if(n){
+      $("link").value="";save();
+      say(n+"곡을 추가했어요."+(bad?" ("+bad+"개는 링크 오류로 건너뜀)":""));
+      if(!playing) play(); else render();
+    }else say("유튜브 링크가 아닌 것 같아요. 주소를 다시 확인해 주세요.",true);
+  }
+
+  $("addBtn").onclick=onAdd;
+  $("link").addEventListener("keydown",function(e){if(e.key==="Enter")onAdd()});
+  $("next").onclick=function(){if(playing){advanced=false;advance()}};
+  $("clear").onclick=function(){
+    var b=$("clear");
+    if(b.dataset.sure!=="1"){
+      b.dataset.sure="1";b.textContent="한 번 더 누르면 모두 삭제";
+      setTimeout(function(){b.dataset.sure="";b.textContent="모두 지우기"},3000);return;
+    }
+    b.dataset.sure="";b.textContent="모두 지우기";
+    queue=[];playing=false;save();showIdle();render();
+  };
+
+  showIdle();
+  render();
+})();
+</script>
+</body>
+</html>
